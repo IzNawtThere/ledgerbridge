@@ -1,0 +1,26 @@
+app = "ledgerbridge"
+primary_region = "sin"
+
+[build]
+
+[env]
+  LEDGERBRIDGE_DB = "/data/ledgerbridge.sqlite3"
+  LEDGERBRIDGE_HOST = "0.0.0.0"
+  LEDGERBRIDGE_PORT = "8080"
+  LEDGERBRIDGE_DOMAIN = "https://ledgerbridge.com"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
+
+[mounts]
+  source = "ledgerbridge_data"
+  destination = "/data"
