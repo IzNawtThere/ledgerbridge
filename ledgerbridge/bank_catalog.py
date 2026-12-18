@@ -451,8 +451,8 @@ BANK_PROFILES: tuple[BankProfile, ...] = (
         ),
         "Cleanly maps Hong Leong Particulars to Xero Payee & Description without truncating DuitNow references.",
         "Exports QBO CSV and Excel spreadsheets with row-level balance continuity verification.",
-        "Does Hong Leong ConnectBiz PDF export support 1-statement free verification?",
-        "Yes — upload any 1 Hong Leong statement directly on the homepage with zero signup to verify $0.00 discrepancy before downloading.",
+        "Can I verify Hong Leong ConnectBiz PDF statements with zero signup?",
+        "Yes — upload any Hong Leong statement directly on the homepage with zero signup or statement limits to verify $0.00 discrepancy before downloading.",
     ),
     _b(
         "ambank-my",

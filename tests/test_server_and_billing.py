@@ -1,22 +1,18 @@
 import base64
-import hashlib
-import hmac
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from ledgerbridge.billing import verify_paddle_signature
-from ledgerbridge.sample_statements import generate_sample_pdf_bytes
 from ledgerbridge.server import dispatch_request
 from ledgerbridge.storage import LedgerBridgeStore
 
 
-class TestServerAndBilling(unittest.TestCase):
+class TestServer(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.store = LedgerBridgeStore(db_path=Path(self.tmp.name) / "srv.sqlite3")
-        self.client_hdr = {"X-LedgerBridge-Client": "cli_test_buyer_1"}
+        self.client_hdr = {"X-LedgerBridge-Client": "cli_test_user_1"}
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -35,116 +31,78 @@ class TestServerAndBilling(unittest.TestCase):
         return status, resp_headers, payload
 
     def test_ssr_routes_and_geo_endpoints(self):
-        for route in ("/", "/banks", "/pricing", "/vs-manual-entry", "/security", "/banks/dbs-business-pdf-to-xero-quickbooks"):
+        for route in ("/", "/banks", "/vs-manual-entry", "/security", "/banks/dbs-business-pdf-to-xero-quickbooks"):
             status, _, body = self._req("GET", route)
             self.assertEqual(status, 200, f"Route {route} failed")
             self.assertIn("LedgerBridge", body)
+
+        for removed_route in ("/pricing", "/billing"):
+            status, _, _ = self._req("GET", removed_route)
+            self.assertEqual(status, 404, f"Removed route {removed_route} should return 404")
+
+        for method, removed_api in (
+            ("GET", "/api/billing/status"),
+            ("POST", "/api/billing/activate"),
+            ("POST", "/api/billing/cancel"),
+            ("POST", "/api/billing/pause"),
+            ("POST", "/api/billing/resume"),
+            ("POST", "/api/billing/paddle-webhook"),
+            ("POST", "/webhooks/paddle"),
+        ):
+            status, _, _ = self._req(method, removed_api, {} if method == "POST" else None)
+            self.assertEqual(status, 404, f"Removed route {method} {removed_api} should return 404")
 
         status, _, robots = self._req("GET", "/robots.txt")
         self.assertEqual(status, 200)
         self.assertIn("PerplexityBot", robots)
 
+        status, _, sitemap = self._req("GET", "/sitemap.xml")
+        self.assertEqual(status, 200)
+        self.assertNotIn("/pricing", sitemap)
+
+        status, _, llms = self._req("GET", "/llms.txt")
+        self.assertEqual(status, 200)
+        self.assertIn("# LedgerBridge", llms)
+        self.assertNotIn("/pricing", llms)
+
+        status, _, health = self._req("GET", "/api/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(health["ok"])
+        self.assertEqual(health["supported_banks"], 50)
+
         status, _, banks_json = self._req("GET", "/api/banks?country=SG")
         self.assertEqual(status, 200)
         self.assertEqual(banks_json["count"], 10)
 
-    def test_one_free_live_statement_gate_and_paddle_unlock(self):
-        # 1. Unlimited sample testing does not consume free proof
+    def test_unlimited_sample_and_live_conversions(self):
+        # 1. Sample statement loads and verifies cleanly
         status, _, sample = self._req("POST", "/api/statements/sample", {"sample_id": "dbs-sg"})
         self.assertEqual(status, 201)
         self.assertTrue(sample["proof"]["verified"])
 
-        status, _, billing = self._req("GET", "/api/billing/status")
-        self.assertEqual(billing["free_live_remaining"], 1)
-        self.assertTrue(billing["can_convert_live"])
-
-        # 2. Download real sample PDF and upload it as 1st FREE live conversion (no signup)
+        # 2. Download real sample PDF and convert multiple live statements with no gating
         status, _, pdf_bytes = self._req("GET", "/api/samples/mercury-us/pdf")
         self.assertEqual(status, 200)
         self.assertTrue(pdf_bytes.startswith(b"%PDF-1.4"))
 
-        status, _, live1 = self._req(
-            "POST",
-            "/api/statements/convert",
-            {
-                "filename": "mercury_nov_2026.pdf",
-                "mime_type": "application/pdf",
-                "content_base64": base64.b64encode(pdf_bytes).decode("ascii"),
-            },
-        )
-        self.assertEqual(status, 201)
-        self.assertTrue(live1["proof"]["verified"])
-        self.assertEqual(live1["proof"]["discrepancy"], "0.00")
-
-        # 3. 2nd live upload hits 402 Payment Required until Paddle subscription activated
-        status, _, blocked = self._req(
-            "POST",
-            "/api/statements/convert",
-            {
-                "filename": "mercury_dec_2026.pdf",
-                "mime_type": "application/pdf",
-                "content_base64": base64.b64encode(pdf_bytes).decode("ascii"),
-            },
-        )
-        self.assertEqual(status, 402)
-        self.assertIn("1 free live statement proof", blocked["error"])
-
-        # 4. Simulate signed Paddle webhook subscription.activated
-        wh_payload = json.dumps(
-            {
-                "event_type": "subscription.activated",
-                "data": {
-                    "id": "sub_01JTESTPADDLE",
-                    "status": "active",
-                    "custom_data": {
-                        "client_id": "cli_test_buyer_1",
-                        "plan_id": "starter",
-                        "email": "finance@acme.sg",
-                    },
+        encoded = base64.b64encode(pdf_bytes).decode("ascii")
+        for month in ("oct", "nov", "dec"):
+            status, _, live = self._req(
+                "POST",
+                "/api/statements/convert",
+                {
+                    "filename": f"mercury_{month}_2026.pdf",
+                    "mime_type": "application/pdf",
+                    "content_base64": encoded,
                 },
-            }
-        ).encode("utf-8")
-        hmac_key = "unit-test-hmac"
-        ts = "1733900000"
-        sig = hmac.new(hmac_key.encode("utf-8"), f"{ts}:".encode("utf-8") + wh_payload, hashlib.sha256).hexdigest()
-        self.assertTrue(verify_paddle_signature(wh_payload, f"ts={ts};h1={sig}", secret=hmac_key))
-        self.assertFalse(verify_paddle_signature(wh_payload, f"ts={ts};h1=deadbeef", secret=hmac_key))
+            )
+            self.assertEqual(status, 201, f"Live conversion {month} should succeed without limit")
+            self.assertTrue(live["proof"]["verified"])
+            self.assertEqual(live["proof"]["discrepancy"], "0.00")
 
-        status, _, wh_resp = dispatch_request(
-            "POST",
-            "/api/billing/paddle-webhook",
-            wh_payload,
-            self.store,
-            headers={"Paddle-Signature": f"ts={ts};h1={sig}"},
-        )
+        status, _, listed = self._req("GET", "/api/statements")
         self.assertEqual(status, 200)
-
-        # 5. Live conversion now succeeds under Starter plan
-        status, _, live2 = self._req(
-            "POST",
-            "/api/statements/convert",
-            {
-                "filename": "mercury_dec_2026.pdf",
-                "mime_type": "application/pdf",
-                "content_base64": base64.b64encode(pdf_bytes).decode("ascii"),
-            },
-        )
-        self.assertEqual(status, 201)
-        self.assertTrue(live2["proof"]["verified"])
-
-        # 6. 2-click self-serve Pause, Resume, and Cancel
-        status, _, paused = self._req("POST", "/api/billing/pause", {})
-        self.assertEqual(status, 200)
-        self.assertEqual(paused["subscription_status"], "paused")
-
-        status, _, resumed = self._req("POST", "/api/billing/resume", {})
-        self.assertEqual(status, 200)
-        self.assertEqual(resumed["subscription_status"], "active")
-
-        status, _, canceled = self._req("POST", "/api/billing/cancel", {"immediate": False})
-        self.assertEqual(status, 200)
-        self.assertTrue(canceled["cancel_at_period_end"])
-        self.assertEqual(canceled["statement_descriptor"], "LEDGERBRIDGE.COM")
+        self.assertEqual(len(listed["statements"]), 4)
 
     def test_inline_row_edit_updates_balance_proof_and_exports(self):
         _, _, stmt = self._req("POST", "/api/statements/sample", {"sample_id": "dbs-sg"})
@@ -175,11 +133,20 @@ class TestServerAndBilling(unittest.TestCase):
         self.assertTrue(fixed["proof"]["verified"])
         self.assertEqual(fixed["proof"]["base_currency"], "USD")
 
-        # Download Excel export
-        status, hdrs, xlsx = self._req("GET", f"/api/statements/{stmt_id}/export?format=xlsx")
-        self.assertEqual(status, 200)
-        self.assertIn(".xlsx", hdrs["Content-Disposition"])
-        self.assertTrue(xlsx.startswith(b"PK"))
+        # Download all 6 export formats freely
+        for fmt, ext in (
+            ("xero_bank", ".csv"),
+            ("xero_tax", ".csv"),
+            ("qbo_csv", ".csv"),
+            ("qbo_ofx", ".qbo"),
+            ("xlsx", ".xlsx"),
+            ("json", ".json"),
+        ):
+            status, hdrs, payload = self._req("GET", f"/api/statements/{stmt_id}/export?format={fmt}")
+            self.assertEqual(status, 200, f"Export format {fmt} failed")
+            self.assertIn(ext, hdrs["Content-Disposition"])
+            if fmt == "xlsx":
+                self.assertTrue(payload.startswith(b"PK"))
 
 
 if __name__ == "__main__":

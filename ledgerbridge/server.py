@@ -1,8 +1,7 @@
 """Pure-Python HTTP server & REST API for LedgerBridge.
 
 `dispatch_request(...)` is cleanly separated from `ThreadingHTTPServer` so every SSR page,
-conversion endpoint, export format, free-proof gate, and Paddle webhook can be unit-tested
-in-process without binding sockets.
+conversion endpoint, and export format can be unit-tested in-process without binding sockets.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ from pathlib import Path
 from typing import Any
 
 from .bank_catalog import BANK_PROFILES
-from .billing import verify_paddle_signature
 from .claude_extractor import DEFAULT_MODEL, extract_statement
 from .exporters import (
     export_excel_xlsx,
@@ -168,11 +166,6 @@ def dispatch_request(
             if path == "/api/usage":
                 return _json_resp(HTTPStatus.OK, store.get_usage_summary())
 
-            if path == "/api/billing/status":
-                return _json_resp(
-                    HTTPStatus.OK, store.get_billing_status(client_id), extra_headers=cookie_headers
-                )
-
             if path == "/api/statements":
                 return _json_resp(
                     HTTPStatus.OK,
@@ -233,43 +226,6 @@ def dispatch_request(
 
             return _json_resp(HTTPStatus.NOT_FOUND, {"error": f"Route not found: {path}"})
 
-        # Webhook validates raw body signature prior to JSON parsing
-        if method_upper == "POST" and path == "/api/billing/paddle-webhook":
-            sig = next((v for k, v in req_headers.items() if k.lower() == "paddle-signature"), "")
-            if not verify_paddle_signature(body_bytes, sig):
-                return _json_resp(HTTPStatus.UNAUTHORIZED, {"error": "Invalid Paddle-Signature header."})
-            wh = json.loads(body_bytes.decode("utf-8")) if body_bytes.strip() else {}
-            event_type = str(wh.get("event_type") or "")
-            data = wh.get("data") or {}
-            custom = data.get("custom_data") or {}
-            target_client = str(custom.get("client_id") or client_id)
-            plan_id = str(custom.get("plan_id") or "starter")
-            sub_id = str(data.get("id") or "")
-            email = str(custom.get("email") or "")
-
-            if event_type in {"subscription.activated", "subscription.created", "subscription.updated"}:
-                status = str(data.get("status") or "active").lower()
-                if status == "paused":
-                    res = store.pause_subscription(target_client)
-                elif status == "canceled":
-                    res = store.cancel_subscription(target_client, immediate=False)
-                else:
-                    res = store.activate_subscription(
-                        target_client, plan_id=plan_id, email=email, paddle_subscription_id=sub_id
-                    )
-                return _json_resp(HTTPStatus.OK, {"handled": event_type, "billing": res})
-            if event_type == "subscription.canceled":
-                return _json_resp(
-                    HTTPStatus.OK,
-                    {"handled": event_type, "billing": store.cancel_subscription(target_client, immediate=False)},
-                )
-            if event_type == "subscription.paused":
-                return _json_resp(
-                    HTTPStatus.OK,
-                    {"handled": event_type, "billing": store.pause_subscription(target_client)},
-                )
-            return _json_resp(HTTPStatus.OK, {"handled": event_type or "ignored"})
-
         if len(body_bytes) > 25 * 1024 * 1024:
             raise ValueError("Payload exceeds 25MB limit.")
         body: dict[str, Any] = json.loads(body_bytes.decode("utf-8")) if body_bytes.strip() else {}
@@ -281,20 +237,6 @@ def dispatch_request(
                 return _json_resp(HTTPStatus.CREATED, stmt, extra_headers=cookie_headers)
 
             if path == "/api/statements/convert":
-                billing = store.get_billing_status(client_id)
-                if not billing["can_convert_live"]:
-                    return _json_resp(
-                        HTTPStatus.PAYMENT_REQUIRED,
-                        {
-                            "error": (
-                                "Your 1 free live statement proof has been used. "
-                                "Activate Starter ($19/mo) via Paddle MoR to continue converting statements."
-                            ),
-                            "billing": billing,
-                        },
-                        extra_headers=cookie_headers,
-                    )
-
                 filename = str(body.get("filename") or "statement.pdf")
                 mime_type = str(body.get("mime_type") or "application/pdf")
                 content_b64 = str(body.get("content_base64") or "")
@@ -329,30 +271,6 @@ def dispatch_request(
                     fx_rate_statement_to_base=fx_rate,
                 )
                 return _json_resp(HTTPStatus.CREATED, created, extra_headers=cookie_headers)
-
-            if path == "/api/billing/activate":
-                plan_id = str(body.get("plan_id") or "starter")
-                email = str(body.get("email") or "")
-                res = store.activate_subscription(client_id, plan_id=plan_id, email=email)
-                return _json_resp(HTTPStatus.OK, res, extra_headers=cookie_headers)
-
-            if path == "/api/billing/cancel":
-                immediate = bool(body.get("immediate", False))
-                return _json_resp(
-                    HTTPStatus.OK,
-                    store.cancel_subscription(client_id, immediate=immediate),
-                    extra_headers=cookie_headers,
-                )
-
-            if path == "/api/billing/pause":
-                return _json_resp(
-                    HTTPStatus.OK, store.pause_subscription(client_id), extra_headers=cookie_headers
-                )
-
-            if path == "/api/billing/resume":
-                return _json_resp(
-                    HTTPStatus.OK, store.resume_subscription(client_id), extra_headers=cookie_headers
-                )
 
             return _json_resp(HTTPStatus.NOT_FOUND, {"error": f"Route not found: {path}"})
 

@@ -1,7 +1,6 @@
-"""Reusable SEO + GEO/AEO artifact generator for all studio ventures.
+"""Standalone SEO + GEO/AEO artifact generator for LedgerBridge.
 
-Standalone GEO/SEO helper module so deployments are self-contained.
-(Docker / Fly.io / Cloudflare Pages) work standalone with zero external path dependencies.
+Keeps local, Docker, and static-site deployments self-contained with zero external path dependencies.
 """
 
 from __future__ import annotations
@@ -21,12 +20,13 @@ class GeoAppProfile:
     direct_answer_summary: str  # 1-2 crisp sentences with concrete numbers for AEO
     category: str  # Schema.org applicationCategory e.g. "BusinessApplication"
     operating_system: str  # e.g. "Web"
-    pricing_tiers: list[dict[str, Any]]  # [{"name": "Starter", "price": "19", "currency": "USD"}]
     features: list[str]
     faqs: list[tuple[str, str]]  # [(question, direct_answer)]
     pages: list[str] = field(default_factory=lambda: ["/"])
     same_as: list[str] = field(default_factory=list)
     key_stats: list[str] = field(default_factory=list)
+    license_name: str = "MIT License"
+    license_url: str = "https://opensource.org/licenses/MIT"
 
 
 def generate_robots_txt(domain: str) -> str:
@@ -100,11 +100,13 @@ def generate_llms_txt(profile: GeoAppProfile) -> str:
         for stat in profile.key_stats:
             lines.append(f"- {stat}")
 
-    lines.extend(["", "## Pricing"])
-    for tier in profile.pricing_tiers:
-        ccy = tier.get("currency", "USD")
-        billing = tier.get("billing", "/month")
-        lines.append(f"- **{tier['name']}**: {ccy} {tier['price']}{billing}")
+    lines.extend(
+        [
+            "",
+            "## License",
+            f"- Free and open-source under the {profile.license_name} ({profile.license_url}) — self-hosted, unlimited statements, no account required.",
+        ]
+    )
 
     lines.extend(["", "## Key Pages"])
     for p in profile.pages:
@@ -123,16 +125,6 @@ def generate_llms_txt(profile: GeoAppProfile) -> str:
 
 def generate_json_ld_scripts(profile: GeoAppProfile) -> str:
     base = profile.domain.rstrip("/")
-    offers = [
-        {
-            "@type": "Offer",
-            "name": t["name"],
-            "price": str(t["price"]),
-            "priceCurrency": t.get("currency", "USD"),
-            "availability": "https://schema.org/InStock",
-        }
-        for t in profile.pricing_tiers
-    ]
     app_schema: dict[str, Any] = {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
@@ -141,8 +133,9 @@ def generate_json_ld_scripts(profile: GeoAppProfile) -> str:
         "description": profile.direct_answer_summary,
         "applicationCategory": profile.category,
         "operatingSystem": profile.operating_system,
+        "isAccessibleForFree": True,
+        "license": profile.license_url,
         "featureList": profile.features,
-        "offers": offers,
     }
     if profile.same_as:
         app_schema["sameAs"] = profile.same_as

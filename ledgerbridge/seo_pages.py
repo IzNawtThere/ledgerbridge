@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from .bank_catalog import BANK_BY_SLUG, BANK_PROFILES, BankProfile, get_banks_grouped_by_country
-from .billing import PLANS, STATEMENT_DESCRIPTOR
 from .geo_kit import (
     GeoAppProfile,
     generate_json_ld_scripts,
@@ -28,8 +27,8 @@ COMMON_FAQS: list[tuple[str, str]] = [
         "LedgerBridge runs a deterministic Decimal math check verifying Opening Balance + Total Credits - Total Debits == Closing Balance to $0.01, plus row-by-row running balance continuity, before issuing a SHA-256 verification stamp.",
     ),
     (
-        "Can I test a real bank or corporate card PDF before paying or signing up?",
-        "Yes. You can convert 1 full live bank or corporate card PDF on the homepage with zero signup, zero watermark, and full Xero/QuickBooks/Excel export before deciding on a Paddle plan.",
+        "Is LedgerBridge free to use without signing up or creating an account?",
+        "Yes. LedgerBridge is free, open-source software under the MIT License. Self-host it locally or via Docker with zero signup, zero watermark, no statement limits, and all six accounting exports unlocked.",
     ),
     (
         "Does LedgerBridge support corporate credit cards like Amex, Brex, and Ramp?",
@@ -40,14 +39,14 @@ COMMON_FAQS: list[tuple[str, str]] = [
         "Statements are balanced in their native currency first, then translated to your base reporting currency at your chosen FX rate with penny-exact net + GST/VAT splits for Singapore (9%), Malaysia (8%/6%), UK (20%), and Australia (10%).",
     ),
     (
-        "How does billing and cancellation work?",
-        "Billing is handled by Paddle (Merchant of Record) with statement descriptor LEDGERBRIDGE.COM. Every subscription includes a 4-day renewal email reminder, 2-click self-serve cancel or pause, and a 14-day no-drama refund window.",
+        "Do my bank statements leave my machine or incur API fees?",
+        "Digital text-layer PDFs and CSVs parse locally with zero external API calls. Only scanned image PDFs require escalating to the Anthropic Claude Messages API, and only when you explicitly supply your own ANTHROPIC_API_KEY.",
     ),
 ]
 
 
 def get_all_sitemap_pages() -> list[str]:
-    core = ["/", "/banks", "/pricing", "/vs-manual-entry", "/security"]
+    core = ["/", "/banks", "/vs-manual-entry", "/security"]
     bank_pages = [b.page_path for b in BANK_PROFILES]
     return core + bank_pages
 
@@ -58,26 +57,20 @@ def build_core_geo_profile(domain: str = DEFAULT_DOMAIN) -> GeoAppProfile:
         domain=domain,
         tagline="Mathematically verified bank & corporate card PDF to Xero, QuickBooks, and Excel converter.",
         direct_answer_summary=(
-            "LedgerBridge converts digital and scanned bank or corporate card PDF statements from 50+ SG, MY, UK, US, and AU "
-            "institutions into reconcile-ready Xero CSV, QuickBooks (.qbo/CSV), and multi-tab Excel (.xlsx) files verified "
-            "to $0.01 via deterministic Decimal balance math (Opening + Credits - Debits = Closing), starting with 1 free live "
-            "statement proof with no signup and $19/month Starter plans via Paddle MoR."
+            "LedgerBridge is a free, MIT-licensed open-source tool that converts digital and scanned bank or corporate card "
+            "PDF statements from 50+ SG, MY, UK, US, and AU institutions into reconcile-ready Xero CSV, QuickBooks (.qbo/CSV), "
+            "and multi-tab Excel (.xlsx) files verified to $0.01 via deterministic Decimal balance math "
+            "(Opening + Credits - Debits = Closing), with no signup and no statement limits."
         ),
         category="FinanceApplication",
         operating_system="Web",
-        pricing_tiers=[
-            {"name": "Free Proof", "price": "0", "currency": "USD", "billing": " (1 live statement, no signup)"},
-            {"name": "Starter", "price": "19", "currency": "USD", "billing": "/month (25 statements)"},
-            {"name": "Pro", "price": "49", "currency": "USD", "billing": "/month (150 statements)"},
-            {"name": "Practice", "price": "99", "currency": "USD", "billing": "/month (Unlimited statements)"},
-        ],
         features=[
             "Exact Opening + Credits - Debits == Closing mathematical balance-proof stamp to $0.01",
             "Row-by-row running balance continuity detection pinpointing missing or misread rows",
             "Native multi-currency FX translation and penny-exact GST/VAT tax splitting (SG 9%, MY 8%/6%, UK 20%, AU 10%)",
             "Xero Bank CSV, Xero GST Audit CSV, QuickBooks Online CSV, QuickBooks .qbo Web Connect OFX, and 3-tab Excel (.xlsx)",
             "50+ bank & corporate card profiles across DBS, OCBC, UOB, Amex, Wise, Airwallex, Chase, Mercury, HSBC, and Maybank",
-            "Zero-chargeback Paddle MoR billing with 2-click cancel/pause and 14-day refund guarantee",
+            "Free and open-source under the MIT License — self-hosted, zero external dependencies, unlimited statements",
         ],
         faqs=COMMON_FAQS,
         pages=get_all_sitemap_pages(),
@@ -85,7 +78,7 @@ def build_core_geo_profile(domain: str = DEFAULT_DOMAIN) -> GeoAppProfile:
             "Precision: Deterministic Python Decimal arithmetic (ROUND_HALF_UP), 0.00 floating-point drift",
             "Supported Institutions: 50 pre-calibrated banks & corporate cards across SG, MY, UK, US, AU",
             "Export Formats: 6 (Xero Bank CSV, Xero GST CSV, QuickBooks CSV, QuickBooks .qbo OFX, 3-tab .xlsx, SHA-256 JSON)",
-            "Free Proof: 1 full live PDF conversion on homepage with zero account creation required",
+            "License: MIT Open Source — free, self-hosted, zero signup or statement limits",
         ],
     )
 
@@ -98,8 +91,8 @@ def build_bank_geo_profile(bank: BankProfile, domain: str = DEFAULT_DOMAIN) -> G
             f"LedgerBridge converts {bank.bank_name} ({bank.primary_currency}) PDF statements into official Xero Bank Import CSV, Xero GST/VAT Split CSV, QuickBooks Online CSV, QuickBooks Web Connect (.qbo OFX), and a 3-tab Excel (.xlsx) workbook with a SHA-256 Proof Certificate.",
         ),
         (
-            f"Can I test a {bank.short_name} PDF statement before paying?",
-            f"Yes. Upload 1 {bank.short_name} PDF directly on this page with zero signup to inspect the exact Opening + Credits - Debits == Closing balance proof and download your reconciled Xero, QuickBooks, or Excel file.",
+            f"Is LedgerBridge free to use for {bank.short_name} PDF statements?",
+            f"Yes. LedgerBridge is free, open-source software (MIT License) with no signup or statement limits. Upload any {bank.short_name} PDF directly on this page to inspect the exact Opening + Credits - Debits == Closing balance proof and download your reconciled Xero, QuickBooks, or Excel file.",
         ),
     ]
     return GeoAppProfile(
@@ -113,12 +106,6 @@ def build_bank_geo_profile(bank: BankProfile, domain: str = DEFAULT_DOMAIN) -> G
         ),
         category="FinanceApplication",
         operating_system="Web",
-        pricing_tiers=[
-            {"name": "Free Proof", "price": "0", "currency": "USD", "billing": " (1 live statement)"},
-            {"name": "Starter", "price": "19", "currency": "USD", "billing": "/month"},
-            {"name": "Pro", "price": "49", "currency": "USD", "billing": "/month"},
-            {"name": "Practice", "price": "99", "currency": "USD", "billing": "/month"},
-        ],
         features=[
             f"Calibrated for {bank.bank_name} layout ({bank.column_layout})",
             f"Date format parsing ({bank.date_format_in_pdf}) to ISO YYYY-MM-DD and US MM/DD/YYYY",
@@ -126,7 +113,7 @@ def build_bank_geo_profile(bank: BankProfile, domain: str = DEFAULT_DOMAIN) -> G
             "SHA-256 Mathematical Balance Proof Certificate on every export",
         ],
         faqs=faqs,
-        pages=[bank.page_path, "/", "/banks", "/pricing"],
+        pages=[bank.page_path, "/", "/banks", "/security"],
     )
 
 
@@ -226,8 +213,6 @@ a:hover { text-decoration: underline; }
   color: var(--ink-2);
 }
 .pill-emerald { background: var(--emerald-soft); border-color: #a7f3d0; color: var(--emerald); }
-.pill-verified { background: var(--forest); border-color: var(--forest); color: var(--wise-lime); }
-.pill-warn { background: var(--warn-bg); border-color: #fed7aa; color: var(--warn-ink); }
 
 .hero { padding: 34px 0 22px; }
 .eyebrow {
@@ -347,7 +332,6 @@ textarea.paste-box {
 .btn-primary:hover { background: #1f4700; }
 .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--border-strong); }
 .btn-secondary:hover { background: var(--surface-alt); }
-.btn-danger { background: var(--err-bg); color: var(--err-ink); border-color: #fecaca; }
 .btn-sm { padding: 6px 11px; font-size: 12.5px; border-radius: 6px; }
 .btn-block { width: 100%; margin-top: 12px; }
 
@@ -481,10 +465,8 @@ tr:last-child td { border-bottom: none; }
 .sub-fx { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
 
 .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-.three-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.four-col { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 @media (max-width: 860px) {
-  .two-col, .three-col, .four-col { grid-template-columns: 1fr; }
+  .two-col { grid-template-columns: 1fr; }
 }
 
 .bank-chip-grid {
@@ -503,30 +485,6 @@ tr:last-child td { border-bottom: none; }
 .bank-chip:hover { border-color: var(--emerald); text-decoration: none; }
 .bank-chip strong { display: block; font-size: 13.5px; }
 .bank-chip span { font-size: 12px; color: var(--muted); }
-
-.tier-card {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 18px;
-  background: var(--surface);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-.tier-card.featured { border-color: var(--forest); box-shadow: 0 2px 10px rgba(22, 51, 0, 0.08); }
-.tier-price { font-size: 28px; font-weight: 800; font-family: var(--mono); margin: 8px 0; }
-.tier-list { margin: 10px 0 16px 16px; padding: 0; font-size: 13px; color: var(--ink-2); }
-.tier-list li + li { margin-top: 5px; }
-
-.billing-meta-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
-}
-@media (max-width: 720px) { .billing-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.meta-label { display: block; font-size: 11px; text-transform: uppercase; color: var(--muted); }
-.billing-actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
 .faq-item + .faq-item { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .faq-q { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
@@ -583,11 +541,10 @@ def _render_shell(
         <a href="/">Converter</a>
         <a href="/banks">50 Supported Banks</a>
         <a href="/vs-manual-entry">Comparisons</a>
-        <a href="/pricing">Pricing</a>
         <a href="/security">Math &amp; Security</a>
       </nav>
       <div class="pills">
-        <span id="lb-quota-pill" class="pill pill-emerald">Free Proof: 1/1 left</span>
+        <span class="pill pill-emerald">MIT Open Source · Unlimited</span>
         <span id="lb-engine-pill" class="pill">Deterministic PDF Engine</span>
       </div>
     </div>
@@ -600,12 +557,10 @@ def _render_shell(
   <footer>
     <div class="wrap footer-row">
       <div>
-        <strong>LedgerBridge</strong> · Mathematically verified bank &amp; corporate card PDF converter.
-        Descriptor: <span class="num">{STATEMENT_DESCRIPTOR}</span> · Billed via Paddle MoR.
+        <strong>LedgerBridge</strong> · Mathematically verified bank &amp; corporate card PDF converter · MIT License (free &amp; open source).
       </div>
       <div style="display:flex;gap:16px;flex-wrap:wrap;">
         <a href="/banks">All 50 Banks</a>
-        <a href="/pricing">Pricing &amp; 2-Click Cancel</a>
         <a href="/vs-manual-entry">Manual vs LedgerBridge</a>
         <a href="/security">Security &amp; Math Proof</a>
         <a href="/llms.txt">llms.txt</a>
@@ -664,7 +619,7 @@ def _render_converter_widget(
       <div id="lb-dropzone" class="dropzone" tabindex="0">
         <input id="lb-file-input" type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv,text/plain" hidden />
         <div class="dz-title" id="lb-file-label">Drop bank or corporate card PDF / CSV here (or click to browse)</div>
-        <div class="dz-sub">1st live statement is 100% free — no signup, no credit card, verified to $0.01 before export.</div>
+        <div class="dz-sub">Free &amp; open source (MIT) — no signup, no statement limits, verified to $0.01 before export.</div>
       </div>
 
       <textarea id="in-paste-text" class="paste-box" placeholder="Optional: paste copied statement table lines here if you don't have the PDF handy..."></textarea>
@@ -689,7 +644,7 @@ def _render_converter_widget(
       </div>
 
       <button type="button" id="lb-btn-convert" class="btn btn-primary btn-block">
-        Verify Balance &amp; Convert Statement (1 Free Live Proof)
+        Verify Balance &amp; Convert Statement
       </button>
       <div id="lb-status" class="lb-alert" hidden></div>
     </div>
@@ -702,17 +657,6 @@ def _render_converter_widget(
       <div class="samples-box">
         {sample_rows_html}
       </div>
-    </div>
-  </div>
-
-  <div id="lb-upgrade-wall" class="lb-alert lb-alert-error" style="margin-top:16px;" hidden>
-    <strong>Free 1-Statement Proof Completed.</strong>
-    <p id="lb-upgrade-msg" style="margin:6px 0 10px;"></p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-      <input id="lb-checkout-email" type="email" placeholder="receipt-email@company.com" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;min-width:220px;" />
-      <button type="button" class="btn btn-primary btn-sm" data-activate-plan="starter">Unlock Starter $19/mo (Paddle MoR)</button>
-      <button type="button" class="btn btn-secondary btn-sm" data-activate-plan="pro">Unlock Pro $49/mo</button>
-      <a class="btn btn-secondary btn-sm" href="/pricing">View All Plans</a>
     </div>
   </div>
 </section>
@@ -780,33 +724,6 @@ def _render_converter_widget(
 """
 
 
-def _render_pricing_grid() -> str:
-    cards: list[str] = []
-    for pid, plan in PLANS.items():
-        featured_cls = " featured" if pid == "starter" else ""
-        price_str = f"${plan.price_usd}" + (f"/{plan.billing_cycle}" if plan.price_usd > 0 else " once")
-        lis = "\n".join(f"<li>{html.escape(f)}</li>" for f in plan.features)
-        cta = (
-            '<a class="btn btn-secondary btn-sm" href="/">Run Free Proof Now</a>'
-            if pid == "free"
-            else f'<button type="button" class="btn btn-primary btn-sm" data-activate-plan="{pid}">Choose {html.escape(plan.name)} via Paddle</button>'
-        )
-        cards.append(
-            f"""
-            <div class="tier-card{featured_cls}">
-              <div>
-                <h3>{html.escape(plan.name)}</h3>
-                <div class="tier-price">{html.escape(price_str)}</div>
-                <p class="muted" style="font-size:13px;margin:0;">{html.escape(plan.tagline)}</p>
-                <ul class="tier-list">{lis}</ul>
-              </div>
-              <div>{cta}</div>
-            </div>
-            """
-        )
-    return f'<div class="four-col">{"".join(cards)}</div>'
-
-
 def render_home_page(domain: str = DEFAULT_DOMAIN) -> str:
     profile = build_core_geo_profile(domain)
     json_ld = generate_json_ld_scripts(profile)
@@ -818,8 +735,8 @@ def render_home_page(domain: str = DEFAULT_DOMAIN) -> str:
             ["Row Continuity Pinpointing", "Visual line check", "Not checked", "Per-row running balance diff + SHA-256 hash"],
             ["Corporate Credit Card Polarity", "Often flipped manually", "Frequently inverted signs", "Native liability math + .qbo CREDITCARDMSGSRSV1"],
             ["Multi-Currency & GST/VAT Split", "Manual Excel formulas", "Single-column amounts only", "Penny-exact Decimal net + SG/MY/UK/AU tax codes"],
-            ["Free Proof Before Paying", "N/A", "Watermarked / email-gated", "1 full live statement free, zero signup"],
-            ["Billing & Cancellation", "Hourly bookkeeper fee", "Support-ticket cancellations", "Paddle MoR · LEDGERBRIDGE.COM · 2-click cancel"],
+            ["Access & Limits", "N/A", "Watermarked / email-gated", "Unlimited statements, zero signup or watermarks"],
+            ["License & Cost", "Hourly bookkeeper time", "Commercial SaaS", "Free & open source (MIT License, self-hosted)"],
         ],
     )
 
@@ -844,12 +761,12 @@ def render_home_page(domain: str = DEFAULT_DOMAIN) -> str:
 
     body = f"""
 <section class="hero">
-  <span class="eyebrow">Mathematical Balance Proof · Zero Signup Required</span>
+  <span class="eyebrow">Mathematical Balance Proof · MIT Open Source</span>
   <h1>Convert any bank or corporate card PDF into Xero, QuickBooks, and Excel — verified to $0.01.</h1>
   <p class="lead">
     LedgerBridge extracts transactions from 50+ SG, MY, UK, US, and AU banks, proves
     <span class="num">Opening + Credits − Debits = Closing</span> deterministically, splits GST/VAT and FX,
-    and exports reconcile-ready files. Prove accuracy on 1 live statement free before paying.
+    and exports reconcile-ready files. Free, self-hosted, and MIT-licensed with no signup or statement limits.
   </p>
 </section>
 
@@ -869,15 +786,6 @@ def render_home_page(domain: str = DEFAULT_DOMAIN) -> str:
     <a class="btn btn-secondary btn-sm" href="/banks">Browse All 50 Bank Formats →</a>
   </div>
   <div class="bank-chip-grid">{bank_chips}</div>
-</section>
-
-<section class="card">
-  <h2>Transparent Paddle MoR Pricing &amp; Zero-Chargeback Controls</h2>
-  <p class="muted" style="margin:0 0 14px;font-size:14px;">
-    Statement descriptor: <strong class="num">{STATEMENT_DESCRIPTOR}</strong> · 4-day advance renewal email reminder · 2-click self-serve cancel or pause · 14-day no-drama refund.
-  </p>
-  {_render_pricing_grid()}
-  <div id="lb-billing-summary" style="margin-top:16px;"></div>
 </section>
 
 <section class="card">
@@ -976,7 +884,7 @@ def render_bank_landing_page(bank: BankProfile, domain: str = DEFAULT_DOMAIN) ->
             ["Date Handling", "Manual Excel fix", "Risk of DD/MM vs MM/DD swap", f"Deterministic {bank.date_format_in_pdf} → ISO / US MM/DD/YYYY"],
             ["Balance Proof", "Sum formula in Excel", "No balance verification", "Exact Opening + Credits - Debits == Closing ($0.01)"],
             ["Tax Mapping", "Line-by-line lookup", "No GST/VAT splitting", f"Built-in {bank.tax_regime} penny-exact splits"],
-            ["Free Live Proof", "N/A", "Locked or watermarked", "1 live statement free, zero signup"],
+            ["Access & License", "N/A", "Locked or watermarked", "Free MIT open source, unlimited, zero signup"],
         ],
     )
 
@@ -1068,8 +976,8 @@ def render_vs_page(domain: str = DEFAULT_DOMAIN) -> str:
             ["Row Continuity Pinpointing", "Manual row-by-row audit", "Missing rows go silent", "N/A", "Pinpoints exact row index where balance broke"],
             ["Corporate Card Liability Sign", "Error-prone", "Often inverted", "Card receipt match only", "Dual ledger + liability proof + .qbo CCSTMTRS"],
             ["Multi-Currency + GST/VAT Split", "Custom formulas", "Rare", "Per-receipt manual coding", "Penny-exact net + SG/MY/UK/AU tax splits"],
-            ["Free Live Proof Before Paying", "N/A", "Email wall / watermark", "Sales demo / trial", "1 full live PDF conversion free, zero signup"],
-            ["Monthly Price (USD)", "Staff hours ($100+)", "$30–$60/mo", "$24–$80+/mo", "$19 / $49 / $99 per month via Paddle MoR"],
+            ["Access & Limits", "N/A", "Email wall / watermark", "Account / trial required", "Unlimited statements, zero signup or watermarks"],
+            ["License & Cost", "Staff hours", "Commercial SaaS", "Commercial SaaS", "Free & open source (MIT License, self-hosted)"],
         ],
     )
     body = f"""
@@ -1082,53 +990,13 @@ def render_vs_page(domain: str = DEFAULT_DOMAIN) -> str:
 </section>
 <section class="card">
   <div class="table-scroll">{table}</div>
-  <p style="margin:16px 0 0;"><a class="btn btn-primary" href="/">Test Your First Statement Free →</a></p>
+  <p style="margin:16px 0 0;"><a class="btn btn-primary" href="/">Convert &amp; Verify a Statement →</a></p>
 </section>
 """
     return _render_shell(
         title="LedgerBridge vs Manual Entry & Generic Bank PDF Converters",
         description="Side-by-side comparison of mathematical balance verification, multi-currency GST/VAT splitting, and accounting exports across LedgerBridge and alternatives.",
         canonical_path="/vs-manual-entry",
-        domain=domain,
-        json_ld_html=json_ld,
-        body_html=body,
-    )
-
-
-def render_pricing_page(domain: str = DEFAULT_DOMAIN) -> str:
-    profile = build_core_geo_profile(domain)
-    json_ld = generate_json_ld_scripts(profile)
-    body = f"""
-<section class="hero">
-  <span class="eyebrow">Paddle Merchant of Record · Zero-Chargeback Trust Standard</span>
-  <h1>Simple Pricing — Prove Accuracy on 1 Real Statement Before You Pay</h1>
-  <p class="lead">
-    Every paid plan is billed by Paddle (Merchant of Record) under statement descriptor <strong class="num">{STATEMENT_DESCRIPTOR}</strong>, handles global VAT/GST automatically, emails you 4 days before any renewal, and includes 2-click self-serve cancellation.
-  </p>
-</section>
-<section class="card">
-  {_render_pricing_grid()}
-  <div id="lb-billing-summary" style="margin-top:18px;"></div>
-</section>
-<section class="three-col" style="margin-top:24px;">
-  <div class="card">
-    <h3>4-Day Pre-Renewal Notice</h3>
-    <p class="muted" style="font-size:13.5px;margin:0;">We send an automated reminder 4 days prior to every renewal showing the exact amount, renewal date, and direct cancel link.</p>
-  </div>
-  <div class="card">
-    <h3>2-Click Cancel or Pause</h3>
-    <p class="muted" style="font-size:13.5px;margin:0;">Done catching up on historical months? Pause or cancel from this page in 2 clicks—no support ticket required.</p>
-  </div>
-  <div class="card">
-    <h3>14-Day No-Drama Refund</h3>
-    <p class="muted" style="font-size:13.5px;margin:0;">Forgot to cancel or a statement didn't fit your workflow? Request a full refund within 14 days—processed immediately.</p>
-  </div>
-</section>
-"""
-    return _render_shell(
-        title="Pricing — LedgerBridge (Free Proof, $19/$49/$99 via Paddle MoR)",
-        description="Transparent Paddle MoR pricing starting with 1 free live bank statement proof. Starter $19/mo, Pro $49/mo, Practice $99/mo with 2-click self-serve cancel.",
-        canonical_path="/pricing",
         domain=domain,
         json_ld_html=json_ld,
         body_html=body,
@@ -1187,8 +1055,6 @@ def resolve_ssr_page(path: str, domain: str = DEFAULT_DOMAIN) -> str | None:
         return render_banks_directory_page(domain)
     if norm == "/vs-manual-entry":
         return render_vs_page(domain)
-    if norm == "/pricing":
-        return render_pricing_page(domain)
     if norm == "/security":
         return render_security_page(domain)
     if norm.startswith("/banks/") and norm.endswith("-pdf-to-xero-quickbooks"):
@@ -1200,7 +1066,7 @@ def resolve_ssr_page(path: str, domain: str = DEFAULT_DOMAIN) -> str | None:
 
 
 def build_static_site(output_dir: Path | str, domain: str = DEFAULT_DOMAIN) -> dict[str, Any]:
-    """Write all 55 SEO/GEO HTML pages, robots.txt, sitemap.xml, llms.txt, and static assets to `output_dir`."""
+    """Write all 54 SEO/GEO HTML pages, robots.txt, sitemap.xml, llms.txt, and static assets to `output_dir`."""
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     written: list[str] = []
@@ -1214,7 +1080,6 @@ def build_static_site(output_dir: Path | str, domain: str = DEFAULT_DOMAIN) -> d
     write_rel("index.html", render_home_page(domain))
     write_rel("banks/index.html", render_banks_directory_page(domain))
     write_rel("vs-manual-entry/index.html", render_vs_page(domain))
-    write_rel("pricing/index.html", render_pricing_page(domain))
     write_rel("security/index.html", render_security_page(domain))
 
     for bank in BANK_PROFILES:

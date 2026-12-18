@@ -1,4 +1,4 @@
-"""SQLite WAL persistence for LedgerBridge statements, free-proof quota, billing, and Claude budget."""
+"""SQLite WAL persistence for LedgerBridge statements and optional Claude API usage."""
 
 from __future__ import annotations
 
@@ -14,12 +14,6 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .billing import (
-    PLANS,
-    STATEMENT_DESCRIPTOR,
-    compute_billing_dates,
-    get_paddle_public_config,
-)
 from .claude_extractor import ExtractionUsage
 from .math_engine import (
     get_tax_regime,
@@ -93,22 +87,6 @@ class LedgerBridgeStore:
                     updated_at TEXT NOT NULL
                 );
 
-                CREATE TABLE IF NOT EXISTS client_billing (
-                    client_id TEXT PRIMARY KEY,
-                    plan_id TEXT NOT NULL DEFAULT 'free',
-                    subscription_status TEXT NOT NULL DEFAULT 'free_trial',
-                    free_live_used INTEGER NOT NULL DEFAULT 0,
-                    monthly_live_used INTEGER NOT NULL DEFAULT 0,
-                    usage_month TEXT NOT NULL,
-                    paddle_subscription_id TEXT NOT NULL DEFAULT '',
-                    paddle_customer_email TEXT NOT NULL DEFAULT '',
-                    current_period_end TEXT NOT NULL DEFAULT '',
-                    renewal_reminder_at TEXT NOT NULL DEFAULT '',
-                    cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-
                 CREATE TABLE IF NOT EXISTS api_usage (
                     id TEXT PRIMARY KEY,
                     month_key TEXT NOT NULL,
@@ -123,148 +101,6 @@ class LedgerBridgeStore:
                 );
                 """
             )
-
-    def _ensure_client(self, conn: sqlite3.Connection, client_id: str) -> sqlite3.Row:
-        cid = client_id.strip() or "anon-default"
-        now = _now_utc()
-        cur_month = _month_key()
-        row = conn.execute("SELECT * FROM client_billing WHERE client_id = ?", (cid,)).fetchone()
-        if row is None:
-            conn.execute(
-                """
-                INSERT INTO client_billing (
-                    client_id, plan_id, subscription_status, free_live_used, monthly_live_used,
-                    usage_month, created_at, updated_at
-                ) VALUES (?, 'free', 'free_trial', 0, 0, ?, ?, ?)
-                """,
-                (cid, cur_month, now, now),
-            )
-            row = conn.execute("SELECT * FROM client_billing WHERE client_id = ?", (cid,)).fetchone()
-        elif row["usage_month"] != cur_month:
-            conn.execute(
-                "UPDATE client_billing SET monthly_live_used = 0, usage_month = ?, updated_at = ? WHERE client_id = ?",
-                (cur_month, now, cid),
-            )
-            row = conn.execute("SELECT * FROM client_billing WHERE client_id = ?", (cid,)).fetchone()
-        assert row is not None
-        return row
-
-    def get_billing_status(self, client_id: str) -> dict[str, Any]:
-        with self._lock, self._connect() as conn:
-            row = self._ensure_client(conn, client_id)
-            plan = PLANS.get(row["plan_id"], PLANS["free"])
-            is_paid_active = row["plan_id"] != "free" and row["subscription_status"] == "active"
-            free_remaining = max(0, 1 - int(row["free_live_used"]))
-            if is_paid_active:
-                limit = plan.monthly_statement_limit
-                can_convert_live = limit is None or int(row["monthly_live_used"]) < limit
-                remaining = None if limit is None else max(0, limit - int(row["monthly_live_used"]))
-            else:
-                can_convert_live = free_remaining > 0
-                remaining = free_remaining
-
-            return {
-                "client_id": row["client_id"],
-                "plan_id": row["plan_id"],
-                "plan_name": plan.name,
-                "price_usd": plan.price_usd,
-                "subscription_status": row["subscription_status"],
-                "free_live_used": int(row["free_live_used"]),
-                "free_live_remaining": free_remaining,
-                "monthly_live_used": int(row["monthly_live_used"]),
-                "monthly_limit": plan.monthly_statement_limit,
-                "remaining_live_conversions": remaining,
-                "can_convert_live": can_convert_live,
-                "paddle_subscription_id": row["paddle_subscription_id"],
-                "paddle_customer_email": row["paddle_customer_email"],
-                "current_period_end": row["current_period_end"],
-                "renewal_reminder_at": row["renewal_reminder_at"],
-                "cancel_at_period_end": bool(row["cancel_at_period_end"]),
-                "statement_descriptor": STATEMENT_DESCRIPTOR,
-                "mor_config": get_paddle_public_config(),
-            }
-
-    def activate_subscription(
-        self,
-        client_id: str,
-        *,
-        plan_id: str,
-        email: str = "",
-        paddle_subscription_id: str = "",
-    ) -> dict[str, Any]:
-        if plan_id not in PLANS or plan_id == "free":
-            raise ValueError(f"Invalid paid plan_id: {plan_id}")
-        now = _now_utc()
-        period_end, reminder_at = compute_billing_dates()
-        sub_id = paddle_subscription_id or f"sub_paddle_{uuid.uuid4().hex[:10]}"
-        with self._lock, self._connect() as conn:
-            self._ensure_client(conn, client_id)
-            conn.execute(
-                """
-                UPDATE client_billing
-                SET plan_id = ?, subscription_status = 'active',
-                    paddle_subscription_id = ?, paddle_customer_email = ?,
-                    current_period_end = ?, renewal_reminder_at = ?,
-                    cancel_at_period_end = 0, updated_at = ?
-                WHERE client_id = ?
-                """,
-                (plan_id, sub_id, email, period_end, reminder_at, now, client_id),
-            )
-        return self.get_billing_status(client_id)
-
-    def cancel_subscription(self, client_id: str, immediate: bool = False) -> dict[str, Any]:
-        now = _now_utc()
-        with self._lock, self._connect() as conn:
-            row = self._ensure_client(conn, client_id)
-            if row["plan_id"] == "free":
-                return self.get_billing_status(client_id)
-            if immediate:
-                conn.execute(
-                    """
-                    UPDATE client_billing
-                    SET plan_id = 'free', subscription_status = 'canceled',
-                        cancel_at_period_end = 0, updated_at = ?
-                    WHERE client_id = ?
-                    """,
-                    (now, client_id),
-                )
-            else:
-                conn.execute(
-                    """
-                    UPDATE client_billing
-                    SET subscription_status = 'canceled_pending_period_end',
-                        cancel_at_period_end = 1, updated_at = ?
-                    WHERE client_id = ?
-                    """,
-                    (now, client_id),
-                )
-        return self.get_billing_status(client_id)
-
-    def pause_subscription(self, client_id: str) -> dict[str, Any]:
-        now = _now_utc()
-        with self._lock, self._connect() as conn:
-            row = self._ensure_client(conn, client_id)
-            if row["plan_id"] != "free":
-                conn.execute(
-                    "UPDATE client_billing SET subscription_status = 'paused', updated_at = ? WHERE client_id = ?",
-                    (now, client_id),
-                )
-        return self.get_billing_status(client_id)
-
-    def resume_subscription(self, client_id: str) -> dict[str, Any]:
-        now = _now_utc()
-        with self._lock, self._connect() as conn:
-            row = self._ensure_client(conn, client_id)
-            if row["plan_id"] != "free":
-                conn.execute(
-                    """
-                    UPDATE client_billing
-                    SET subscription_status = 'active', cancel_at_period_end = 0, updated_at = ?
-                    WHERE client_id = ?
-                    """,
-                    (now, client_id),
-                )
-        return self.get_billing_status(client_id)
 
     def record_usage(self, usage: ExtractionUsage) -> None:
         with self._lock, self._connect() as conn:
@@ -336,7 +172,6 @@ class LedgerBridgeStore:
         rows: list[TransactionRow],
         extraction_notes: list[str],
         extraction_mode: str,
-        consume_quota: bool,
     ) -> dict[str, Any]:
         proof = verify_statement_balance(
             bank_name=bank_name,
@@ -354,18 +189,6 @@ class LedgerBridgeStore:
         proof_payload = proof.to_dict()
 
         with self._lock, self._connect() as conn:
-            self._ensure_client(conn, client_id)
-            if consume_quota and not is_sample:
-                conn.execute(
-                    """
-                    UPDATE client_billing
-                    SET free_live_used = free_live_used + CASE WHEN plan_id = 'free' THEN 1 ELSE 0 END,
-                        monthly_live_used = monthly_live_used + 1,
-                        updated_at = ?
-                    WHERE client_id = ?
-                    """,
-                    (now, client_id),
-                )
             conn.execute(
                 """
                 INSERT INTO statements (
@@ -453,7 +276,6 @@ class LedgerBridgeStore:
             rows=rows,
             extraction_notes=[f"Loaded built-in sample statement ({s['label']})."],
             extraction_mode="sample_fixture",
-            consume_quota=False,
         )
 
     def create_statement_from_parsed(
@@ -486,7 +308,6 @@ class LedgerBridgeStore:
             rows=parsed.rows,
             extraction_notes=parsed.extraction_notes,
             extraction_mode=usage.mode,
-            consume_quota=True,
         )
 
     def get_statement(self, stmt_id: str) -> dict[str, Any]:

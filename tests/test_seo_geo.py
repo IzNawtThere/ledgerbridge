@@ -49,6 +49,10 @@ class TestSeoAndGeo(unittest.TestCase):
             for block in ld_blocks:
                 parsed = json.loads(block)
                 self.assertIn(parsed["@type"], {"SoftwareApplication", "FAQPage"})
+                if parsed["@type"] == "SoftwareApplication":
+                    self.assertTrue(parsed.get("isAccessibleForFree"))
+                    self.assertEqual(parsed.get("license"), "https://opensource.org/licenses/MIT")
+                    self.assertNotIn("offers", parsed)
 
         self.assertEqual(len(titles), 50)
 
@@ -61,22 +65,27 @@ class TestSeoAndGeo(unittest.TestCase):
         sitemap = render_static_sitemap_xml("https://ledgerbridge.com")
         for bank in BANK_PROFILES:
             self.assertIn(f"https://ledgerbridge.com{bank.page_path}", sitemap)
+        self.assertNotIn("/pricing", sitemap)
 
         llms = render_static_llms_txt("https://ledgerbridge.com")
         self.assertIn("# LedgerBridge", llms)
         self.assertIn("DBS", llms)
+        self.assertNotIn("/pricing", llms)
+        self.assertNotIn("## Pricing", llms)
+        self.assertIn("MIT License", llms)
 
     def test_static_site_builder_outputs_all_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             summary = build_static_site(Path(tmp), domain="https://ledgerbridge.com")
             self.assertEqual(summary["bank_pages"], 50)
-            self.assertGreaterEqual(summary["total_files"], 58)
+            self.assertEqual(summary["total_files"], 58)
             self.assertTrue((Path(tmp) / "index.html").exists())
             self.assertTrue((Path(tmp) / "robots.txt").exists())
             self.assertTrue((Path(tmp) / "sitemap.xml").exists())
             self.assertTrue((Path(tmp) / "llms.txt").exists())
             self.assertTrue((Path(tmp) / "static" / "app.js").exists())
             self.assertTrue((Path(tmp) / "banks" / "dbs-business-pdf-to-xero-quickbooks" / "index.html").exists())
+            self.assertFalse((Path(tmp) / "pricing" / "index.html").exists())
 
 
 if __name__ == "__main__":
